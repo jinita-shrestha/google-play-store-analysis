@@ -1,0 +1,441 @@
+---
+title: "Analysing Patterns and Trends in Google Play Store Apps"
+format: html
+editor: visual
+---
+
+## Introduction
+
+This project explores the Google Play Store dataset to understand how apps are distributed across categories, how users rate apps, and how pricing relates to app performance.
+
+## Data Source
+
+Dataset used:
+
+Google Play Store Apps Dataset (Kaggle)
+
+<https://www.kaggle.com/datasets/yusufdelikkaya/google-play-store-apps-dataset/data>
+
+## Load Data
+
+```{r}
+apps <- read.csv("google_play_store_dataset.csv", header = TRUE, sep = ",", stringsAsFactors = FALSE)
+```
+
+Exploring the raw data
+
+```{r}
+dim(apps)
+names(apps)
+str(apps)
+summary(apps)
+head(apps)
+```
+
+## Data Cleaning
+
+```{r}
+options(scipen = 999)
+apps <- apps[apps$Category != "1.9", ]
+apps$Rating <- as.numeric(apps$Rating)
+apps$Reviews <- as.numeric(apps$Reviews)
+apps$Installs <- gsub(",", "", apps$Installs)
+apps$Installs <- gsub("\\+", "", apps$Installs)
+apps$Installs <- as.numeric(apps$Installs)
+apps$Price <- gsub("\\$", "", apps$Price)
+apps$Price <- as.numeric(apps$Price)
+apps$Last.Updated <- as.Date(apps$Last.Updated, format = "%B %d, %Y")
+```
+
+```{r}
+colSums(is.na(apps))
+```
+
+Viewing the summary of the data after cleaning
+
+```{r}
+summary(apps)
+```
+
+```{r}
+content_count <- sort(table(apps$Content.Rating), decreasing = TRUE)
+content_count
+```
+
+## Visualization 1: App Categories
+
+```{r}
+#| label: top-categories
+#| fig-cap: "This chart shows the top app categories by number of apps. A small number of categories, especially Family and Game, dominate the app ecosystem."
+
+category_count <- sort(table(apps$Category), decreasing = TRUE)
+top10_cat <- head(category_count, 10)
+
+top10_cat <- sort(top10_cat)
+
+par(mar = c(5, 10, 5, 1), bg = "white")
+
+bp <- barplot(top10_cat,
+              horiz = TRUE,
+              las = 1,
+              col = "#56B4E9",  
+              border = NA,
+              xlim = c(0, max(top10_cat) * 1.15),
+              main = "",
+              xlab = "",
+              axes = FALSE)
+
+# x-axis (clean)
+axis(1, col.axis = "gray30", cex.axis = 0.9)
+
+# title
+title(main = "A Few Categories Dominate the App Market",
+      col.main = "gray15",
+      font.main = 2,
+      cex.main = 1.2)
+
+# x label
+mtext("Number of Apps", side = 1, line = 3, col = "gray30", cex = 0.95)
+
+# value labels (clean spacing)
+text(x = top10_cat + max(top10_cat) * 0.02,
+     y = bp,
+     labels = format(top10_cat, big.mark = ","),
+     cex = 0.85,
+     col = "gray20",
+     adj = 0)
+```
+
+## Visualization 2: Ratings Distribution
+
+```{r}
+#| label: rating-distribution
+#| fig-width: 7
+#| fig-height: 5
+#| fig-cap: "This histogram shows that most app ratings are concentrated toward the higher end of the 1–5 rating scale."
+
+hist(apps$Rating,
+     breaks = 15,
+     col = "lightgreen",
+     main = "Distribution of App Ratings",
+     xlab = "Rating")
+```
+
+## Visualization 3: Median App Rating Over Time
+
+```{r}
+
+apps_rating <- apps[!is.na(apps$Rating), ]
+apps_rating$Year <- as.numeric(format(apps_rating$Last.Updated, "%Y"))
+
+median_rating_year <- tapply(apps_rating$Rating,
+                             apps_rating$Year,
+                             median,
+                             na.rm = TRUE)
+
+years <- as.numeric(names(median_rating_year))
+ratings <- as.numeric(median_rating_year)
+
+```
+
+```{r}
+#| label: median-ratings-over-time
+#| fig-width: 8
+#| fig-height: 5
+#| fig-cap: "This line plot shows median app ratings by year of last update. Ratings remain fairly stable over time, with a small increase in later years. Early years should be interpreted carefully because few apps were updated then."
+par(mar = c(5.1, 4.8, 4.2, 1))
+
+plot(years, ratings,
+     type = "o",
+     pch = 16,
+     lwd = 2,
+     col = "steelblue",
+     ylim = c(3.8, 4.6),
+     xaxt = "n",
+     yaxt = "n",
+     xlab = "",
+     ylab = "",
+     main = "",
+     bty = "n"
+     )
+
+lines(years, ratings, col = "steelblue", lwd = 2.5)
+points(years, ratings, pch = 16, col = "steelblue", cex = 1.4)
+
+axis(1, at = years, labels = years, tick = TRUE, col.axis = "gray30", cex.axis = 0.9)
+axis(2, at = seq(3.8, 4.6, by = 0.2), las = 1, tick = TRUE, 
+     col.axis = "gray30", cex.axis = 0.9)
+
+title(main = "Median App Ratings Stayed Fairly Stable Over Time",
+      col.main = "gray15", font.main = 2, cex.main = 1.15)
+mtext("Year Last Updated", side = 1, line = 3, col = "gray30", cex = 0.95)
+mtext("Median Rating", side = 2, at = 4.70,line =-1.5, col = "gray30", cex = 0.95, las =1)
+
+mtext("Note: pre-2013 data is sparse (fewer than 10 apps updated per year)",
+      side = 1, line = 4.2, cex = 0.7, col = "gray50", font = 3)
+
+```
+
+## Visualization 4: Scatterplot of relationship between Reviews and Rating
+
+```{r}
+#| label: reviews-ratings-scatter
+#| fig-width: 8
+#| fig-height: 5
+#| fig-cap: "This scatterplot explores the relationship between number of reviews and app ratings, separated by app type. Because many apps have similar high ratings, the plot is visually dense, so used just for exploratory purpose"
+
+good <- !is.na(apps$Reviews) & !is.na(apps$Rating) &
+        apps$Reviews > 0
+
+log_reviews <- log10(apps$Reviews[good])
+ratings <- apps$Rating[good]
+
+is_paid <- apps$Type[good] == "Paid"
+
+par(mar = c(5.1, 4.5, 4.2, 1))
+
+plot(log_reviews, ratings,
+     pch = 16,
+     col = ifelse(is_paid,
+                  "blue",   
+                  rgb(0.4, 0.4, 0.4, 0.3)), 
+     xlab = "log10(Number of Reviews)",
+     ylab = "Rating",
+     main = "Relationship Between Reviews and Ratings (Free vs Paid)",
+     las = 1)
+```
+
+## Visualization 5 : Ratings between Free and Paid apps
+
+```{r}
+#| label: free-paid-ratings
+#| fig-width: 7
+#| fig-height: 5
+#| fig-cap: "This boxplot compares rating distributions for free and paid apps. The two groups have similar median ratings."
+
+boxplot(Rating ~ Type,
+        data = apps,
+        col = c("gray85", "lightblue"),
+        outline = FALSE,
+        main = "Free and Paid Apps Have Similar Ratings",
+        xlab = "App Type",
+        ylab = "Rating",
+        las = 1)
+```
+
+## Visualization 5 : Ratings across Top App Categories
+
+```{r}
+#| label: category-ratings
+#| fig-width: 8
+#| fig-height: 5
+#| fig-cap: "This boxplot compares app ratings across the largest app categories. Ratings are generally high across categories, with only small differences."
+
+
+top_cats <- names(sort(table(apps$Category), decreasing = TRUE))[1:6]
+
+apps_sub <- apps[apps$Category %in% top_cats & !is.na(apps$Rating), ]
+
+boxplot(Rating ~ Category,
+        data = apps_sub,
+        col = "lightblue",
+        outline = FALSE,
+        las = 2,
+        main = "Ratings Across Top App Categories",
+        ylab = "Rating")
+```
+
+```{r}
+apps_rating <- apps[!is.na(apps$Rating), ]
+
+high_rating <- apps_rating$Rating >= 4
+
+prop_high <- mean(high_rating)
+
+prop_high
+```
+
+## Visualization 7 : Price Range for Paid Apps
+
+```{r}
+#| label: paid-app-price-distribution
+#| fig-width: 8
+#| fig-height: 5
+#| fig-cap: "This histogram shows the distribution of prices for paid apps priced at $20 or less. Most paid apps are priced under $5, with fewer apps at higher price points."
+
+paid <- apps[apps$Type == "Paid" & apps$Price <= 20, ]
+
+par(mar = c(5.1, 4.8, 4.2, 1), bg = "white")
+hist(paid$Price,
+     breaks = 20,
+     col = "steelblue", border = "white",
+     main = "", xlab = "", ylab = "", axes = FALSE)
+axis(1, tick = TRUE, col = "gray30", col.axis = "gray30", cex.axis = 0.9)
+axis(2, tick = TRUE, col = "gray30", col.axis = "gray30", 
+     cex.axis = 0.9, las = 1)
+title(main = "Most Paid Apps Are Priced Under $5",
+      col.main = "gray15", font.main = 2, cex.main = 1.15)
+mtext("Price (USD)", side = 1, line = 3, col = "gray30", cex = 0.95)
+mtext("Number of Apps", side = 2, line = 3.5, col = "gray30", cex = 0.95)
+```
+
+## Visualization 8 : Free vs Paid Apps in Different Category
+
+```{r}
+top10_names <- names(sort(table(apps$Category), decreasing = TRUE))[1:10]
+apps_top10 <- apps[apps$Category %in% top10_names, ]
+
+# Count free vs paid
+count_top10 <- tapply(rep(1, nrow(apps_top10)),
+                      list(apps_top10$Type, apps_top10$Category),
+                      sum, na.rm = TRUE)
+
+colnames(count_top10) <- gsub("_", " ", colnames(count_top10))
+colnames(count_top10) <- tools::toTitleCase(tolower(colnames(count_top10)))
+```
+
+```{r}
+#| label: free-paid-top-categories
+#| fig-width: 8
+#| fig-height: 5
+#| fig-cap: "This grouped bar chart compares the number of free and paid apps across the top app categories. Free apps greatly outnumber paid apps in every category."
+
+top10 <- names(sort(table(apps$Category), decreasing = TRUE))[1:10]
+apps_top10 <- apps[apps$Category %in% top10, ]
+
+count_top10 <- table(apps_top10$Type, apps_top10$Category)
+count_top10[is.na(count_top10)] <- 0
+
+
+totals <- colSums(count_top10)
+count_top10 <- count_top10[, order(totals, decreasing = TRUE)]
+
+par(mar = c(5, 9, 4.2, 2), bg = "white")
+
+bp <- barplot(count_top10,
+              beside = TRUE,          
+              horiz = TRUE,
+              col = c("#0072B2", "#E69F00"),
+              border = NA,
+              las = 1,
+              main = "",
+              xlab = "",
+              ylab = "")
+
+
+axis(1, col.axis = "gray30")
+
+
+title(main = "Free vs Paid Apps Across Top Categories",
+      col.main = "gray15",
+      font.main = 2,
+      cex.main = 1.2)
+
+
+mtext("Number of Apps", side = 1, line = 3, col = "gray30", cex = 0.95)
+
+
+legend("topright",
+       legend = c("Free", "Paid"),
+       fill = c("#0072B2", "#E69F00"),
+
+       border = NA,
+       bty = "n",
+       cex = 0.9)
+```
+
+## Summary Table
+
+```{r}
+summary_table <- data.frame(
+  Metric = c("Total Apps", "Avg Rating", "% Free", 
+             "% Rated 4.0+", "Top Category"),
+  Value = c(nrow(apps),
+            round(mean(apps$Rating, na.rm = TRUE), 2),
+            paste0(round(mean(apps$Type == "Free") * 100, 1), "%"),
+            paste0(round(prop_high * 100, 1), "%"),
+            "Family (1,972 apps)")
+)
+print(summary_table)
+```
+
+## Visualization 9 : Bubble Chart
+
+```{r}
+#| label: bubble-chart
+#| fig.cap: "Each bubble represents one app category. Bubble size reflects the number of apps in that category. Categories with fewer than 100 apps are excluded. Communication and Game have the highest average installs, while Education has the highest average rating."
+
+library(ggplot2)
+library(dplyr)
+library(ggrepel)
+
+bubble_data <- apps %>%
+  filter(!is.na(Rating), !is.na(Installs), Installs > 0) %>%
+  group_by(Category) %>%
+  summarise(
+    avg_rating = mean(Rating, na.rm = TRUE),
+    avg_installs = mean(Installs, na.rm = TRUE),
+    count = n(),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Category = gsub("_", " ", Category),
+    Category = tools::toTitleCase(tolower(Category))
+  ) %>%
+  filter(count >= 100) %>%
+  arrange(desc(avg_installs))
+
+ggplot(bubble_data,
+       aes(x = avg_installs / 1e6,
+           y = avg_rating,
+           size = count)) +
+  geom_point(shape = 21,
+             fill = "#0072B2",
+             color = "white",
+             alpha = 0.85,
+             stroke = 0.4) +
+  geom_text_repel(aes(label = Category),
+                  size = 2.8,
+                  color = "gray20",
+                  box.padding = 0.7,
+                  point.padding = 0.4,
+                  force = 5,
+                  max.overlaps = Inf,
+                  segment.color = "gray75",
+                  segment.size = 0.3,
+                  min.segment.length = 0.4) +
+  scale_size_continuous(range = c(4, 18)) +
+  scale_x_log10(breaks = c(0.1, 1, 10, 100),
+                labels = c("0.1", "1", "10", "100")) +
+  scale_y_continuous(breaks = seq(4.0, 4.4, by = 0.1)) +
+  expand_limits(x = c(0.08, 400)) +
+  labs(
+    title = "App Categories: Reach, Rating, and Volume",
+    subtitle = "Average Rating",
+    x = "Average Installs (Millions, log scale)",
+    y = NULL,
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", color = "gray10",
+                              size = 15, margin = ggplot2::margin(b = 4, l= 90)),
+    plot.subtitle = element_text(size = 10, color = "gray30",
+                                 margin = ggplot2::margin(b = 15, t = 20, l= -15)),
+    axis.text = element_text(color = "gray40", size = 9),
+    axis.title.x = element_text(color = "gray30", size = 10, margin = ggplot2::margin(t= 20)),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(color = "gray93", linewidth = 0.4),
+    legend.position = "none",
+    plot.margin = ggplot2::margin(15, 20, 15, 15),
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA)
+  )
+```
+
+## References:
+
+Holtz, Yan. “Bubble Plot with Ggplot2.” [www.r-Graph-Gallery.com, r-graph-gallery.com/320-the-basis-of-bubble-plot.html.](https://r-graph-gallery.com/320-the-basis-of-bubble-plot.html)
+
+“Bubble Chart in Ggplot2.” *R CHARTS \| a Collection of Charts and Graphs Made with the R Programming Language*, 11 Dec. 2022, [r-charts.com/correlation/bubble-chart-ggplot2/.](https://r-charts.com/correlation/bubble-chart-ggplot2/)
+
+“Examples.” *Slowkow.com*, 2024, [ggrepel.slowkow.com/articles/examples.html](https://ggrepel.slowkow.com/articles/examples.html).
